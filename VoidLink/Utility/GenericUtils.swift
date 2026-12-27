@@ -503,7 +503,7 @@ import UIKit
     }
     
     @objc public static func handleBarrelRollRedminder(in vc: UIViewController?) {
-        guard barrelRollActive, !AddOnProduct.PencilProPack.didInitiateInAppPurchaseAction, PublicUtils.isProductionBuild else {return}
+        guard barrelRollActive, !AddOnProduct.PencilProPack.didInitiateInAppPurchaseAction, false else {return}
         
         if isFirstLaunchingBarrelRollReminder() {
         IAPManager.checkPurchaseInfo(.PencilProPack) { info in
