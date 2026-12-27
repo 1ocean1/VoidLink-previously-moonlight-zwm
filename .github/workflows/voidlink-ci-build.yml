@@ -15,7 +15,6 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer || sudo xcode-select -s /Applications/Xcode_26.3.0.app/Contents/Developer
           sudo xcodebuild -license accept || true
           xcodebuild -version
-          ls -la /Applications/Xcode_26.3.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/ || true
 
       - name: Checkout source with submodules
         uses: actions/checkout@v4
@@ -23,13 +22,6 @@ jobs:
           ref: ci-build-ipa
           submodules: recursive
           fetch-depth: 1
-
-      - name: Verify source & submodules
-        run: |
-          git submodule status || true
-          ls -la VoidLink.xcodeproj
-          ls -la libs/opus/lib/iOS libs/FFmpeg/lib/iOS libs/SDL2/lib/iOS
-          xcodebuild -project VoidLink.xcodeproj -list || true
 
       - name: Build VoidLink unsigned Release arm64
         run: |
@@ -42,6 +34,7 @@ jobs:
             SYMROOT="$PWD/BuildProducts" \
             OBJROOT="$PWD/BuildIntermediates" \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            PRODUCT_BUNDLE_IDENTIFIER="com.voidlink.iOS" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" \
             MARKETING_VERSION=3.5.27 CURRENT_PROJECT_VERSION=1 \
@@ -49,32 +42,64 @@ jobs:
             > build.log 2>&1
           RC=$?
           echo "xcodebuild exit code: $RC"
-          tail -n 150 build.log
+          if [ $RC -ne 0 ]; then tail -n 150 build.log; fi
           exit $RC
 
-      - name: Package IPA
-        if: always()
+      - name: Embed OpenSSL.framework and Package IPA
         run: |
+          set -e
           APP_DIR="$PWD/BuildProducts/Release-iphoneos"
-          ls -la "$APP_DIR" || true
-          APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -type d | head -n 1)
-          echo "Found app bundle: $APP_PATH"
-          if [ -n "$APP_PATH" ] && [ -d "$APP_PATH" ]; then
-            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 3.5.27" "$APP_PATH/Info.plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 3.5.27" "$APP_PATH/Info.plist" || true
-            rm -rf Payload VoidLink_3.5.27.ipa
-            mkdir -p Payload
-            cp -R "$APP_PATH" Payload/
-            /usr/bin/zip -qry VoidLink_3.5.27.ipa Payload
-            ls -lh VoidLink_3.5.27.ipa
+          APP_PATH="$APP_DIR/VoidLink.app"
+          ls -la "$APP_PATH" "$APP_PATH/Frameworks"
+
+          echo "Searching for built OpenSSL.framework..."
+          FW_PATH=$(find "$PWD/BuildIntermediates" "$HOME/Library/Developer/Xcode/DerivedData" "$PWD/BuildProducts" -type d -name "OpenSSL.framework" 2>/dev/null | grep "Release-iphoneos" | head -n 1 || true)
+          if [ -z "$FW_PATH" ]; then
+            FW_PATH=$(find "$PWD/BuildIntermediates" "$HOME/Library/Developer/Xcode/DerivedData" -type d -name "OpenSSL.framework" 2>/dev/null | head -n 1 || true)
+          fi
+          echo "Found OpenSSL.framework at: $FW_PATH"
+          if [ -z "$FW_PATH" ] || [ ! -d "$FW_PATH" ]; then
+            echo "ERROR: OpenSSL.framework not found!"
+            exit 1
           fi
 
-      - name: Upload IPA and build log
-        if: always()
+          mkdir -p "$APP_PATH/Frameworks"
+          rm -rf "$APP_PATH/Frameworks/OpenSSL.framework"
+          cp -R "$FW_PATH" "$APP_PATH/Frameworks/OpenSSL.framework"
+          rm -rf "$APP_PATH/Frameworks/OpenSSL.framework/_CodeSignature"
+          rm -f "$APP_PATH/Frameworks/OpenSSL.framework/embedded.mobileprovision"
+
+          echo "OpenSSL binary arch check:"
+          file "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL"
+          lipo -info "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL"
+          ARCHS_OUT=$(lipo -archs "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL")
+          if [ "$ARCHS_OUT" != "arm64" ]; then
+            lipo "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL" -thin arm64 -output "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL.thin"
+            mv "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL.thin" "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL"
+            echo "Thinned OpenSSL to arm64:"
+            lipo -info "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL"
+          fi
+          otool -l "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL" | grep -A 4 LC_BUILD_VERSION || true
+          otool -L "$APP_PATH/Frameworks/OpenSSL.framework/OpenSSL"
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.voidlink.iOS" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 3.5.27" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1" "$APP_PATH/Info.plist"
+
+          echo "=== Final Frameworks ==="
+          ls -la "$APP_PATH/Frameworks"
+          /usr/libexec/PlistBuddy -c Print "$APP_PATH/Info.plist" | head -n 30
+
+          rm -rf Payload VoidLink_3.5.27.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          /usr/bin/zip -qry VoidLink_3.5.27.ipa Payload
+          ls -lh VoidLink_3.5.27.ipa
+
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: VoidLink-Build-Result
-          path: |
-            VoidLink_3.5.27.ipa
-            build.log
-          if-no-files-found: warn
+          name: VoidLink-3.5.27-Official-Unsigned
+          path: VoidLink_3.5.27.ipa
+          if-no-files-found: error
           retention-days: 2
