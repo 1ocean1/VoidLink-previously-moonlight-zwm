@@ -1,0 +1,16 @@
+name: MacOS Probe
+on:
+  workflow_dispatch:
+jobs:
+  p:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check runner
+        run: |
+          uname -a
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version || true
