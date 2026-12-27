@@ -8,26 +8,14 @@ permissions:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
-      - name: Setup latest Xcode
+      - name: Select Xcode 26.3
         run: |
-          ls -la /Applications | grep -i xcode || true
-          BEST_XCODE=$(python3 -c "import glob, re, os
-          apps = glob.glob('/Applications/Xcode*.app')
-          def v(a):
-              m = re.search(r'(\d+(?:\.\d+)*)', os.path.basename(a))
-              return [int(x) for x in m.group(1).split('.')] if m else [0]
-          apps.sort(key=v)
-          print(apps[-1] if apps else '')")
-          if [ -z "$BEST_XCODE" ]; then
-            BEST_XCODE=$(cd "$(dirname "$(xcode-select -p)")/../.." && pwd)
-          fi
-          echo "Selected Xcode: $BEST_XCODE"
-          sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer || sudo xcode-select -s /Applications/Xcode_26.3.0.app/Contents/Developer
           sudo xcodebuild -license accept || true
           xcodebuild -version
-          sudo xcodebuild -downloadPlatform iOS || true
+          ls -la /Applications/Xcode_26.3.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/ || true
 
       - name: Checkout source with submodules
         uses: actions/checkout@v4
@@ -36,21 +24,23 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      - name: Verify checkout and submodules
+      - name: Verify source & submodules
         run: |
-          git status
           git submodule status || true
-          ls -la
+          ls -la VoidLink.xcodeproj
           ls -la libs/opus/lib/iOS libs/FFmpeg/lib/iOS libs/SDL2/lib/iOS
+          xcodebuild -project VoidLink.xcodeproj -list || true
 
       - name: Build VoidLink unsigned Release arm64
         run: |
+          set -o pipefail
           xcodebuild build \
             -project VoidLink.xcodeproj \
             -target VoidLink \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath "$PWD/DerivedData" \
+            SYMROOT="$PWD/BuildProducts" \
+            OBJROOT="$PWD/BuildIntermediates" \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" \
@@ -65,7 +55,7 @@ jobs:
       - name: Package IPA
         if: always()
         run: |
-          APP_DIR="$PWD/DerivedData/Build/Products/Release-iphoneos"
+          APP_DIR="$PWD/BuildProducts/Release-iphoneos"
           ls -la "$APP_DIR" || true
           APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -type d | head -n 1)
           echo "Found app bundle: $APP_PATH"
