@@ -60,10 +60,7 @@ import StoreKit
 
     
     @objc public static let isProductionBuild: Bool = {
-        return ["com.voidlink.iOS"
-            , "com.voidlinkextreme.iOS"
-            , "com.voidlink.tf.debug10.iOS"
-        ].contains(Bundle.main.bundleIdentifier)
+        return true
     }()
 
     /// True when running in an Apple platform simulator.
@@ -402,8 +399,7 @@ import StoreKit
     }()
     
     @objc public static var pencilSectionAvailable: Bool = {
-        let availableIds = ["com.voidlink.iOS", "com.voidlinkextreme.iOS", "com.voidlink.tf.debug10.iOS"]
-        return availableIds.contains(Bundle.main.bundleIdentifier ?? "") && isIPad
+        return !isTVOS && isIPad
     }()
     
     @objc public static let isGUIWidgetPickerAvailable: Bool = {
@@ -415,8 +411,7 @@ import StoreKit
     }()
     
     @objc public static let isIAPAddonAvailable: Bool = {
-        let availableBundleIds = ["com.voidlink.iOS", "com.voidlinkextreme.iOS", "com.voidlink.tf.debug10.iOS"]
-        return availableBundleIds.contains(Bundle.main.bundleIdentifier ?? "")
+        return false
     }()
     
     @objc public static var appDidEnterBackground: Bool = false
